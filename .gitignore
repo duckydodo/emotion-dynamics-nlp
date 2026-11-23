@@ -15,6 +15,9 @@ outputs/models/
 *.safetensors
 *.onnx
 *.ckpt
+outputs/experiments/v2/**/*.pt
+outputs/experiments/v2/**/*.npz
+
 
 # Python caches and bytecode
 __pycache__/

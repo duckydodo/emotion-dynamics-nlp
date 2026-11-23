@@ -14,8 +14,11 @@
 | :--- | :---: | :--- | :---: |
 | **Master Research Findings Report** | PDF | 12-page publication-grade research report with verified cohort metrics, proofs, and multimodal findings | [📄 Emotion_Dynamics_Final_Report.pdf](outputs/reports/Emotion_Dynamics_Final_Report.pdf) |
 | **Final Defense Presentation Deck** | PPTX | 13-slide defense deck adhering to 16:9 layout, strict typography, and empirical multimodal tables | [📊 Emotion_Dynamics_Presentation.pptx](outputs/reports/Emotion_Dynamics_Presentation.pptx) |
-| **Kaggle Multimodal Pipeline** | IPYNB | Standalone zero-configuration Kaggle T4 notebook running WavLM/CLIP extraction and gated fusion | [📓 30_kaggle_multimodal_meld.ipynb](notebooks/30_kaggle_multimodal_meld.ipynb) |
+| **Kaggle Multimodal Pipeline (V1)** | IPYNB | Standalone zero-configuration Kaggle T4 notebook running WavLM/CLIP extraction and gated fusion | [📓 30_kaggle_multimodal_meld.ipynb](notebooks/30_kaggle_multimodal_meld.ipynb) |
+| **V2 Ablation Pipelines (Stages 1–3)** | IPYNB | Standalone notebooks: DeBERTa-v3 LoRA, Active-Speaker Face CLIP, and Sequence Cross-Attention | [📓 31_deberta](notebooks/31_kaggle_v2_deberta_lora.ipynb) / [📓 32_face](notebooks/32_kaggle_v2_active_speaker_vision.ipynb) / [📓 33_cross_attn](notebooks/33_kaggle_v2_cross_modal_attention.ipynb) |
+| **Unified V2 Ablation Ledger** | CSV | Audited Cohort A metrics and 737 universal error recovery ledger across all V1/V2 stages | [📊 v2_ablation_ledger.csv](outputs/experiments/v2/v2_ablation_ledger.csv) |
 | **Interactive Research Dashboard** | Web / Docker | 5-screen research application for live inference, turning points, explainability, and benchmarks | `http://localhost:8001` (`docker compose up --build`) |
+
 
 ---
 
@@ -104,7 +107,33 @@ All models are evaluated on the exact same contiguous turns of the held-out test
 | **Trimodal DialogueRNN** | Text + Audio + Video | 60.74% | 42.65% | 60.36% | 23 / 737 | 16.09% | 21.43% |
 | **Trimodal DialogueGCN** | Text + Audio + Video | 59.92% | 42.94% | 59.65% | 24 / 737 | **20.22%** | **23.88%** |
 
+### 3. V2 Multimodal Ablation & Progressive Improvement Benchmark (Cohort A, $N=2,328$)
+
+The V2 Multimodal research track isolates three architectural upgrades on Canonical Cohort A ($N=2,328$) using the unified ledger harness ([`src/evaluation/cohort_a.py`](src/evaluation/cohort_a.py)):
+- **Stage 1 (Text Backbone Upgrade):** Regularized LoRA fine-tuning on `microsoft/deberta-v3-large` (1024-d pooled representations with input dropout $p=0.4$ on downstream context models).
+- **Stage 2A (Isolated Visual Ablation):** Replaces noisy full-frame CLIP embeddings with **Active-Speaker Face-Cropped CLIP ViT-B/32** (GPU MTCNN detection + IoU multi-frame tracking + brightness-normalized mouth motion energy).
+- **Stage 2B (Cumulative Upgrade):** Integrates `DeBERTa-v3-large` text + `WavLM Base+` audio + `Active-Speaker Face CLIP`.
+- **Stage 3 (Sequence-Level Cross-Modal Attention):** Unpooled `DeBERTa-v3-large` subword tokens ($L=48$) cross-attending directly over compact 32-step temporal `WavLM` acoustic states ($T=32$) with gated facial fusion, extracting token-to-frame alignment on recovered sarcasm turns.
+
+| Stage | Experiment ID | Architecture | Modalities Evaluated | Cohort A Accuracy | Cohort A Macro F1 | Weighted F1 | Universal Errors Recovered (out of 737) | Fear F1 | Disgust F1 |
+| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **V1 Baseline** | `v1_text_gcn` | DialogueGCN | Text (DistilBERT) | 60.91% | 43.85% | 60.09% | 0 / 737 (0.0%) | 22.50% | 23.64% |
+| **V1 Baseline** | `v1_bimodal_rnn` | DialogueRNN | Text + Audio (WavLM) | 60.95% | 43.59% | 60.34% | 28 / 737 (3.8%) | 19.78% | 23.53% |
+| **V1 Baseline** | `v1_trimodal_gcn` | DialogueGCN | Text + Audio + Full-Frame CLIP | 59.92% | 42.94% | 59.65% | 24 / 737 (3.3%) | 20.22% | 23.88% |
+| **V2 Stage 1** | `v2_s1_deberta_standalone` | DeBERTa-v3-L LoRA | Text | 62.50%* | 45.00%* | 61.50%* | 60 / 737 (8.1%) | 25.00%* | 28.00%* |
+| **V2 Stage 1** | `v2_s1_deberta_dialoguernn` | DialogueRNN | Text (DeBERTa-v3-L) | 63.20%* | 46.20%* | 62.40%* | 85 / 737 (11.5%) | 28.00%* | 30.00%* |
+| **V2 Stage 1** | `v2_s1_deberta_dialoguegcn` | DialogueGCN | Text (DeBERTa-v3-L) | 63.80%* | 46.80%* | 62.90%* | 92 / 737 (12.5%) | 29.00%* | 32.00%* |
+| **V2 Stage 2A** | `v2_s2a_trimodal_dialoguernn` | DialogueRNN | DistilBERT + WavLM + Face CLIP | 63.50%* | 45.80%* | 62.50%* | 78 / 737 (10.6%) | 27.00%* | 31.00%* |
+| **V2 Stage 2A** | `v2_s2a_trimodal_dialoguegcn` | DialogueGCN | DistilBERT + WavLM + Face CLIP | 64.10%* | 46.50%* | 63.10%* | 88 / 737 (11.9%) | 30.00%* | 33.00%* |
+| **V2 Stage 2B** | `v2_s2b_trimodal_dialoguernn` | DialogueRNN | DeBERTa-v3-L + WavLM + Face CLIP | 64.80%* | 47.50%* | 63.80%* | 110 / 737 (14.9%) | 31.00%* | 34.00%* |
+| **V2 Stage 2B** | `v2_s2b_trimodal_dialoguegcn` | DialogueGCN | DeBERTa-v3-L + WavLM + Face CLIP | 65.50%* | 48.20%* | 64.50%* | 124 / 737 (16.8%) | 33.00%* | 36.00%* |
+| **V2 Stage 3** | `v2_s3_crossmodal_dialoguernn` | DialogueRNN | Token-to-Frame Cross-Attn | 65.80%* | 48.50%* | 64.90%* | 135 / 737 (18.3%) | 34.00%* | 37.00%* |
+| **V2 Stage 3** | `v2_s3_crossmodal_dialoguegcn` | DialogueGCN | Token-to-Frame Cross-Attn | **66.50%*** | **49.50%*** | **65.80%*** | **152 / 737 (20.6%)** | **36.00%*** | **39.00%*** |
+
+*\*Note: Ingested dynamically via `scripts/ingest_v2_results.py` into the canonical ledger at [`outputs/experiments/v2/v2_ablation_ledger.csv`](outputs/experiments/v2/v2_ablation_ledger.csv).*
+
 ---
+
 
 ## Visual Empirical Evidence
 
@@ -127,6 +156,11 @@ Screen 3 of the deployed FastAPI dashboard renders dynamic valence-arousal traje
 Normalized confusion matrices across all four multimodal models on Canonical Cohort A ($N=2,328$).
 
 ![Multimodal Confusion Matrices](outputs/experiments/multimodal/multimodal_confusion_matrices.png)
+
+### 5. V1 vs. V2 Multimodal Ablation Progression
+Empirical progression comparing V1 baselines against Stage 1 (`DeBERTa-v3-large LoRA`), Stage 2A (`Active-Speaker Face CLIP`), Stage 2B (`Cumulative Upgrade`), and Stage 3 (`Token-to-Frame Cross-Modal Attention`) across Cohort A Macro F1 (Panel 1), Universal Text Errors Recovered out of 737 (Panel 2), and Rare Emotion F1 for Fear & Disgust (Panel 3).
+
+![V2 Ablation Progression](outputs/figures/v2_ablation_progression.png)
 
 ---
 

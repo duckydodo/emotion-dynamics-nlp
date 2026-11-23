@@ -1,0 +1,4 @@
+experiment_id,stage,model_architecture,modalities,accuracy,macro_f1,weighted_f1,universal_errors_recovered,fear_f1,disgust_f1,notes,timestamp
+v1_text_gcn,v1_baseline,DialogueGCN,text,0.6091065292096219,0.43847987041563463,0.6009180731592823,0,0.225,0.23636363636363636,Verified V1 Text-Only DialogueGCN baseline on Cohort A,2026-11-10T19:49:00+00:00
+v1_bimodal_rnn,v1_baseline,DialogueRNN,text+audio,0.6095360824742269,0.43589728740347067,0.6034150463034297,28,0.1978021978021978,0.23529411764705882,Verified V1 Bimodal DialogueRNN on Cohort A,2026-11-21T02:12:00+00:00
+v1_trimodal_gcn,v1_baseline,DialogueGCN,text+audio+video,0.5992268041237113,0.4294281268007562,0.5965085325157568,24,0.20224719101123595,0.23880597014925373,Verified V1 Trimodal DialogueGCN on Cohort A,2026-11-21T02:12:00+00:00
