@@ -60,7 +60,9 @@ def _normalize_gold_df(gold_df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def score_st3(pred_df: pd.DataFrame, gold_df: pd.DataFrame) -> dict[str, Any]:
+def score_st3(
+    pred_df: pd.DataFrame, gold_df: pd.DataFrame, mode: str = "dev"
+) -> dict[str, Any]:
     """Score ST3 predictions against gold reference.
 
     pred_df columns: painting, language, p_positive
@@ -126,7 +128,9 @@ def score_st3(pred_df: pd.DataFrame, gold_df: pd.DataFrame) -> dict[str, Any]:
     }
 
 
-def score_st2(pred_df: pd.DataFrame, gold_df: pd.DataFrame) -> dict[str, Any]:
+def score_st2(
+    pred_df: pd.DataFrame, gold_df: pd.DataFrame, mode: str = "dev"
+) -> dict[str, Any]:
     """Score ST2 predictions against gold reference.
 
     pred_df columns: painting, source_language, target_language, p_positive
