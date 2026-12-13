@@ -70,10 +70,13 @@ def build_triple_features(
     st3_prior_map: dict[tuple[str, str], float] | None = None,
     tau_prior: float = 1.0,
     tau_obs: float = 1.0,
+    alpha_0: float = 5.0,
+    n_obs_nominal: float = 5.0,
 ) -> np.ndarray:
     """Build leak-free multi-source features for a table of ST2 triples.
 
-    For each row (p, s, t), target_language t is strictly excluded from S(p).
+    Applies Beta-binomial smoothing (prior strength alpha_0=5.0 toward expit(mu_s))
+    to source_p_positive before logit transforms, and excludes target_language from S(p).
     """
     # Collect unique revealed sources per painting from triples_df
     src_dedup = triples_df[
@@ -83,7 +86,11 @@ def build_triple_features(
     sources_by_painting: dict[str, list[tuple[str, float]]] = {}
     for row in src_dedup.itertuples(index=False):
         mu_s = mu_map.get(row.source_language, global_mu)
-        shift_s = float(_safe_logit(row.source_p_positive)) - mu_s
+        p_prior_s = float(expit(mu_s))
+        p_smooth_s = (n_obs_nominal * float(row.source_p_positive) + alpha_0 * p_prior_s) / (
+            n_obs_nominal + alpha_0
+        )
+        shift_s = float(_safe_logit(p_smooth_s)) - mu_s
         sources_by_painting.setdefault(row.painting, []).append(
             (row.source_language, shift_s)
         )
@@ -95,10 +102,14 @@ def build_triple_features(
         p = row.painting
         src = row.source_language
         tgt = row.target_language
-        src_p = float(row.source_p_positive)
+        src_p_raw = float(row.source_p_positive)
 
         mu_s = mu_map.get(src, global_mu)
         mu_t = mu_map.get(tgt, global_mu)
+        p_prior_s = float(expit(mu_s))
+        src_p = (n_obs_nominal * src_p_raw + alpha_0 * p_prior_s) / (
+            n_obs_nominal + alpha_0
+        )
         src_logit = float(_safe_logit(src_p))
         src_shift = src_logit - mu_s
 
@@ -177,14 +188,18 @@ def load_st3_prior(filename: str) -> dict[tuple[str, str], float] | None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--make-submission", action="store_true")
+    parser.add_argument(
+        "--test-csv",
+        type=Path,
+        default=RAW_DIR / "phase_inputs" / "dev" / "st2_test.csv",
+    )
+    parser.add_argument("--out-zip", type=Path, default=None)
     args = parser.parse_args()
 
     st2_train = pd.read_parquet(PROCESSED_DIR / "st2_train_triples.parquet")
     pairs_train = pd.read_parquet(PROCESSED_DIR / "pairs_train.parquet")
-    st2_test = pd.read_csv(RAW_DIR / "phase_inputs" / "dev" / "st2_test.csv")
-    st2_ref = pd.read_csv(
-        RAW_DIR / "benchmark" / "dev_reference" / "st2" / "reference.csv"
-    )
+    st2_test = pd.read_csv(args.test_csv)
+    st2_ref_path = RAW_DIR / "benchmark" / "dev_reference" / "st2" / "reference.csv"
 
     st3_oof_map = load_st3_prior("st3_oof.parquet")
     st3_val_map = load_st3_prior("st3_val.parquet")
@@ -195,7 +210,7 @@ def main() -> None:
 
     # 5-fold GroupKFold on painting
     gkf = GroupKFold(n_splits=5)
-    lam_grid = [1e-4, 1e-3, 1e-2, 1e-1, 1.0]
+    lam_grid = [0.01, 0.1, 1.0, 5.0, 20.0]
     best_lam = lam_grid[0]
     best_loss = float("inf")
 
@@ -244,7 +259,7 @@ def main() -> None:
 
     print(f"\nSelected best lam={best_lam} (OOF log_loss={best_loss:.4f})")
 
-    # Fit on full st2_train and evaluate on st2_test (dev)
+    # Fit on full st2_train and predict on args.test_csv
     mu_full, global_mu_full = estimate_language_means(pairs_train)
     X_full_tr = build_triple_features(st2_train, mu_full, global_mu_full, st3_oof_map)
     X_dev_te = build_triple_features(st2_test, mu_full, global_mu_full, st3_val_map)
@@ -263,27 +278,35 @@ def main() -> None:
 
     dev_pred_df = st2_test[["painting", "source_language", "target_language"]].copy()
     dev_pred_df["p_positive"] = dev_preds
-    val_scores = evaluate.score_st2(dev_pred_df, st2_ref, mode="dev")
-    print(
-        f"Val Score: log_loss={val_scores['log_loss']:.4f} "
-        f"(ranked_targets={val_scores['n_ranked_targets']}, triples={val_scores['n_triples']})"
-    )
 
-    if args.make_submission:
-        SUBMISSIONS_DIR.mkdir(parents=True, exist_ok=True)
+    if st2_ref_path.exists():
+        st2_ref = pd.read_csv(st2_ref_path)
+        ref_keys = set(zip(st2_ref["painting"].str.strip(), st2_ref["language"].str.strip()))
+        test_keys = set(
+            zip(dev_pred_df["painting"].str.strip(), dev_pred_df["target_language"].str.strip())
+        )
+        if test_keys <= ref_keys:
+            val_scores = evaluate.score_st2(dev_pred_df, st2_ref, mode="dev")
+            print(
+                f"Val Score: log_loss={val_scores['log_loss']:.4f} "
+                f"(ranked_targets={val_scores['n_ranked_targets']}, triples={val_scores['n_triples']})"
+            )
+
+    if args.make_submission or args.out_zip is not None:
+        zip_path = args.out_zip if args.out_zip is not None else SUBMISSIONS_DIR / "st2_dev.zip"
+        zip_path.parent.mkdir(parents=True, exist_ok=True)
         assert list(dev_pred_df.columns) == [
             "painting",
             "source_language",
             "target_language",
             "p_positive",
         ]
-        assert len(dev_pred_df) == len(st2_test) == 2320
+        assert len(dev_pred_df) == len(st2_test)
         assert dev_pred_df["p_positive"].isna().sum() == 0
         assert (dev_pred_df["p_positive"] >= 0.0).all() and (
             dev_pred_df["p_positive"] <= 1.0
         ).all()
 
-        zip_path = SUBMISSIONS_DIR / "st2_dev.zip"
         csv_bytes = dev_pred_df.to_csv(index=False).encode("utf-8")
         with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("predictions.csv", csv_bytes)

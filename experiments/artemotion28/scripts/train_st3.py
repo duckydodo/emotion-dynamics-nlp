@@ -210,6 +210,12 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--make-submission", action="store_true")
     parser.add_argument("--lam1", type=float, default=10.0)
+    parser.add_argument(
+        "--test-csv",
+        type=Path,
+        default=RAW_DIR / "phase_inputs" / "dev" / "st3_test.csv",
+    )
+    parser.add_argument("--out-zip", type=Path, default=None)
     args = parser.parse_args()
 
     pairs_train = pd.read_parquet(PROCESSED_DIR / "pairs_train.parquet")
@@ -293,18 +299,22 @@ def main() -> None:
     val_out["st3_p_positive"] = val_preds
     val_out.to_parquet(PROCESSED_DIR / "st3_val.parquet", index=False)
 
-    if args.make_submission:
-        SUBMISSIONS_DIR.mkdir(parents=True, exist_ok=True)
-        st3_test = pd.read_csv(RAW_DIR / "phase_inputs" / "dev" / "st3_test.csv")
-        sub_df = st3_test[["painting", "language"]].merge(
-            val_pred_df, on=["painting", "language"], how="left"
+    if args.make_submission or args.out_zip is not None:
+        zip_path = args.out_zip if args.out_zip is not None else SUBMISSIONS_DIR / "st3_dev.zip"
+        zip_path.parent.mkdir(parents=True, exist_ok=True)
+        st3_test = pd.read_csv(args.test_csv)
+        test_cache = fit_stage1(
+            pairs_train, st3_test, X_by_painting, languages, lam1=args.lam1
         )
+        test_preds = predict_stage2(test_cache, languages, lam2=best_lam2)
+        sub_df = st3_test[["painting", "language"]].copy()
+        sub_df["p_positive"] = test_preds
+
         assert list(sub_df.columns) == ["painting", "language", "p_positive"]
-        assert len(sub_df) == len(st3_test) == 849
+        assert len(sub_df) == len(st3_test)
         assert sub_df["p_positive"].isna().sum() == 0
         assert (sub_df["p_positive"] >= 0.0).all() and (sub_df["p_positive"] <= 1.0).all()
 
-        zip_path = SUBMISSIONS_DIR / "st3_dev.zip"
         csv_bytes = sub_df.to_csv(index=False).encode("utf-8")
         with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("predictions.csv", csv_bytes)
