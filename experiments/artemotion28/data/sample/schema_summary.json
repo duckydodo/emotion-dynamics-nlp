@@ -1,0 +1,43 @@
+{
+  "raw_columns": [
+    "image_id",
+    "genre",
+    "emotion",
+    "caption",
+    "art_style",
+    "painting",
+    "language",
+    "image_name",
+    "split",
+    "emotion_clean"
+  ],
+  "languages": [
+    "Arabic",
+    "Burmese",
+    "Chinese",
+    "Darija",
+    "Emakhuwa",
+    "English",
+    "Hausa",
+    "Hindi",
+    "Igbo",
+    "Indonesian",
+    "IsiZulu",
+    "Kinyarwanda",
+    "Korean",
+    "Kyrgyz",
+    "Malay",
+    "Setswana",
+    "Swahili",
+    "Tagalog",
+    "Tamil",
+    "Thai",
+    "Turkish",
+    "Urdu",
+    "Uzbek",
+    "Vietnamese",
+    "Yoruba"
+  ],
+  "eligible_train_pairs": 16019,
+  "eligible_val_pairs": 849
+}

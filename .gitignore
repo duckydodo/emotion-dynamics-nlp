@@ -58,3 +58,9 @@ Thumbs.db
 # Kaggle upload bundle
 kaggle_upload_bundle/
 kaggle_upload_bundle.zip
+
+# ArtEmotion-28 heavy artifacts
+experiments/artemotion28/data/raw/
+experiments/artemotion28/data/processed/
+experiments/artemotion28/submissions/
+*.npy
