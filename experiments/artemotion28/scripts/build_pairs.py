@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Build aggregated (painting, language) pair tables, ST2 training triples, and
-the deduplicated painting index for single-pass GPU embedding extraction.
+"""Build aggregated (painting, language) pair tables (with 8-emotion counts),
+ST2 training triples, and the deduplicated painting index for single-pass GPU extraction.
 """
 
 from pathlib import Path
@@ -9,9 +9,20 @@ import pandas as pd
 BASE_DIR = Path(__file__).resolve().parent.parent
 RAW_DIR = BASE_DIR / "data" / "raw"
 PROCESSED_DIR = BASE_DIR / "data" / "processed"
+RESULTS_DIR = BASE_DIR / "results"
 
 POS_EMOTIONS = {"amusement", "awe", "contentment", "excitement"}
 NEG_EMOTIONS = {"anger", "disgust", "fear", "sadness"}
+ALL_EMOTIONS = [
+    "amusement",
+    "awe",
+    "contentment",
+    "excitement",
+    "anger",
+    "disgust",
+    "fear",
+    "sadness",
+]
 MIN_ANNOTATORS = 5
 
 
@@ -42,6 +53,7 @@ def build_st2_triples(pairs_df: pd.DataFrame) -> pd.DataFrame:
 
 def main() -> None:
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     ann_path = RAW_DIR / "annotations" / "artelingo28_train_val.csv"
     if not ann_path.exists():
         raise FileNotFoundError(f"Missing {ann_path}")
@@ -59,7 +71,7 @@ def main() -> None:
     df["split"] = df["split"].astype(str).str.strip()
     df["emotion_clean"] = df["emotion"].astype(str).str.strip().str.lower()
 
-    # Deduplicated painting list across all raw annotations (1,656 paintings)
+    # Deduplicated painting list across all raw annotations
     unique_paintings = (
         df.groupby("painting", as_index=False)
         .agg(split=("split", "first"), image_rel_path=("image_name", "first"))
@@ -78,13 +90,22 @@ def main() -> None:
         )
     unique_paintings.to_csv(PROCESSED_DIR / "unique_paintings.csv", index=False)
 
-    # Binary valence filter & aggregation
+    # Binary valence + 8-emotion indicator columns
     valid = df[df["emotion_clean"].isin(POS_EMOTIONS | NEG_EMOTIONS)].copy()
     valid["is_pos"] = valid["emotion_clean"].isin(POS_EMOTIONS).astype(int)
+    for emo in ALL_EMOTIONS:
+        valid[f"n_{emo}"] = (valid["emotion_clean"] == emo).astype(int)
+
+    agg_dict: dict[str, tuple[str, str]] = {
+        "n_annotators": ("is_pos", "count"),
+        "k_pos": ("is_pos", "sum"),
+    }
+    for emo in ALL_EMOTIONS:
+        agg_dict[f"n_{emo}"] = (f"n_{emo}", "sum")
 
     grouped = valid.groupby(
         ["split", "painting", "art_style", "image_name", "language"], as_index=False
-    ).agg(n_annotators=("is_pos", "count"), k_pos=("is_pos", "sum"))
+    ).agg(**agg_dict)
     grouped["p_positive"] = grouped["k_pos"] / grouped["n_annotators"]
 
     eligible = grouped[grouped["n_annotators"] >= MIN_ANNOTATORS].copy()
@@ -112,7 +133,7 @@ def main() -> None:
         f"(train={(unique_paintings['split'] == 'train').sum()}, "
         f"val={(unique_paintings['split'] == 'val').sum()})"
     )
-    print(f"pairs_train.parquet: {len(pairs_train)} rows")
+    print(f"pairs_train.parquet: {len(pairs_train)} rows, cols={list(pairs_train.columns)}")
     print(f"pairs_val.parquet: {len(pairs_val)} rows")
     print(f"st2_train_triples.parquet: {len(st2_train_triples)} rows")
 
